@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>전차 돌파 전술 프로토타입 v4 (60~80s 냉전 전술)</title>
+  <style>
+    :root {
+      --bg: #12161d;
+      --panel: #1b212c;
+      --border: #2b3445;
+      --text: #e6edf3;
+      --accent: #38bdf8;
+      --danger: #f87171;
+      --warn: #facc15;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: auto 395px;
+      gap: 18px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .top-bar, .sub-bar {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    button, select {
+      background: #232a36;
+      color: var(--text);
+      border: 1px solid #3b4659;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    button:hover:not(:disabled) { background: #2f394b; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.active { background: #2563eb; border-color: #3b82f6; }
+    button.smoke-active { background: #475569; border-color: #cbd5e1; color: #fff; }
+
+    .event-banner {
+      min-height: 34px;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      border-radius: 6px;
+      background: #0d1015;
+      border: 1px solid #262f3d;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      color: #cbd5e1;
+    }
+    .event-banner.alert-danger { border-color: #ef4444; background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+    .event-banner.alert-ok { border-color: #22c55e; background: rgba(34, 197, 94, 0.14); color: #86efac; }
+    .event-banner.alert-warn { border-color: #eab308; background: rgba(234, 179, 8, 0.14); color: #fde047; }
+
+    .board-wrap { position: relative; display: inline-block; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(8, var(--tile-size, 66px));
+      gap: 3px;
+      background: #0a0d12;
+      padding: 9px;
+      border-radius: 8px;
+      border: 1px solid #262f3d;
+      position: relative;
+    }
+    .board-wrap.shake { animation: boardShake 0.35s ease; }
+    @keyframes boardShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-5px, 3px); }
+      40% { transform: translate(5px, -3px); }
+      60% { transform: translate(-4px, -2px); }
+      80% { transform: translate(4px, 2px); }
+    }
+
+    .tile {
+      width: var(--tile-size, 66px);
+      height: var(--tile-size, 66px);
+      border-radius: 5px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(11px, 3.8vw, 20px);
+      font-weight: 600;
+      user-select: none;
+      position: relative;
+      border: 1px solid rgba(255,255,255,0.1);
+      background-size: cover;
+      background-position: center;
+      overflow: hidden;
+    }
+    .tile:hover { filter: brightness(1.12); }
+    .tile.movable { outline: 2px solid var(--accent); outline-offset: -2px; cursor: pointer; }
+    .tile.attackable { outline: 2px solid var(--danger); outline-offset: -2px; cursor: pointer; }
+    .tile.scoutable { outline: 2px dashed var(--warn); outline-offset: -2px; cursor: pointer; }
+    .tile.smokeable { outline: 2px dashed #e2e8f0; outline-offset: -2px; cursor: pointer; }
+
+    /* 지형 SVG 텍스처 */
+    .t-road {
+      background-color: #3a404a;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%233d434d'/%3E%3Crect x='2' y='2' width='62' height='62' fill='none' stroke='%23525a66' stroke-width='2'/%3E%3Cline x1='33' y1='6' x2='33' y2='22' stroke='%23e5c158' stroke-width='3' stroke-dasharray='6,4'/%3E%3Cline x1='33' y1='44' x2='33' y2='60' stroke='%23e5c158' stroke-width='3' stroke-dasharray='6,4'/%3E%3C/svg%3E");
+    }
+    .t-field {
+      background-color: #4f6340;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%234b603b'/%3E%3Cpath d='M10 18 Q13 12 16 18 M28 38 Q31 32 34 38 M48 16 Q51 10 54 16 M18 52 Q21 46 24 52 M46 50 Q49 44 52 50' stroke='%236c8754' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+    }
+    .t-forest {
+      background-color: #1b3824;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%23193421'/%3E%3Ccircle cx='18' cy='20' r='12' fill='%23254d31'/%3E%3Ccircle cx='48' cy='22' r='11' fill='%2322472d'/%3E%3Ccircle cx='33' cy='45' r='14' fill='%232b5939'/%3E%3C/svg%3E");
+    }
+    .t-sand {
+      background-color: #b89456;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%23b59052'/%3E%3Cpath d='M4 22 Q20 15 36 22 T66 20 M0 46 Q18 40 36 46 T66 44' stroke='%23cfa967' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+    }
+    .t-rubble {
+      background-color: #5c4e41;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%23594a3d'/%3E%3Cpolygon points='10,24 22,14 28,26 14,30' fill='%2378685a'/%3E%3Cpolygon points='38,18 54,16 50,30 34,26' fill='%236b5b4e'/%3E%3C/svg%3E");
+    }
+    .t-trench {
+      background-color: #362b22;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%23332820'/%3E%3Cline x1='8' y1='33' x2='58' y2='33' stroke='%2318110c' stroke-width='9'/%3E%3C/svg%3E");
+    }
+    .t-building {
+      background-color: #4b5563;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%2347505e'/%3E%3Crect x='6' y='6' width='54' height='54' fill='%23606b7c' stroke='%23333b47' stroke-width='3'/%3E%3C/svg%3E");
+    }
+    .t-goal {
+      background-color: #155e75;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='66'%3E%3Crect width='66' height='66' fill='%23124d61'/%3E%3Ccircle cx='33' cy='33' r='22' fill='none' stroke='%2338bdf8' stroke-width='2' stroke-dasharray='5,4'/%3E%3C/svg%3E");
+    }
+
+    .smoke-cloud {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle, rgba(226,232,240,0.85) 0%, rgba(148,163,184,0.68) 65%, rgba(100,116,139,0.25) 100%);
+      display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px 4px;
+      pointer-events: none; z-index: 6;
+    }
+    .smoke-timer {
+      font-size: 9px; font-weight: 800; color: #0f172a;
+      background: rgba(241,245,249,0.9); padding: 0 3px; border-radius: 3px;
+    }
+    .mp-badge {
+      position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 800;
+      color: #f8fafc; background: rgba(0,0,0,0.55); padding: 0 3px; border-radius: 3px; z-index: 4;
+    }
+    .cost-badge {
+      position: absolute; bottom: 2px; left: 3px; font-size: 9px; font-weight: 800;
+      color: #7dd3fc; background: rgba(0,0,0,0.65); padding: 0 3px; border-radius: 3px; z-index: 4;
+    }
+    .entity-hp {
+      position: absolute; bottom: 2px; right: 3px; font-size: 10px; font-weight: 800;
+      color: #fff; background: rgba(0,0,0,0.75); padding: 0 3px; border-radius: 3px; z-index: 5;
+    }
+    .enemy-tag {
+      position: absolute; top: 2px; left: 3px; font-size: 8.5px; font-weight: 800;
+      color: #fecaca; background: rgba(153,27,27,0.85); padding: 0 3px; border-radius: 3px; z-index: 5;
+    }
+
+    .tank-wrap { position: relative; width: 80%; height: 80%; z-index: 5; }
+    .tank-layer { position: absolute; inset: 0; transition: transform 0.22s ease-out; }
+
+    .fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 8px; z-index: 15; }
+    .float-text {
+      position: absolute; font-size: 13px; font-weight: 800; white-space: nowrap;
+      transform: translate(-50%, -50%); text-shadow: 0 2px 6px rgba(0,0,0,0.95);
+      animation: floatUp 1.15s ease-out forwards;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.9); }
+      20% { transform: translate(-50%, -95%) scale(1.1); }
+      100% { opacity: 0; transform: translate(-50%, -185%) scale(1); }
+    }
+    .blast-ring {
+      position: absolute; width: 14px; height: 14px; border-radius: 50%;
+      border: 3px solid #fb923c; background: rgba(251, 146, 60, 0.35);
+      transform: translate(-50%, -50%); animation: blastExpand 0.45s ease-out forwards;
+    }
+    @keyframes blastExpand {
+      0% { width: 14px; height: 14px; opacity: 1; }
+      100% { width: 70px; height: 70px; opacity: 0; }
+    }
+    .tracer-line {
+      position: absolute; height: 3px;
+      background: linear-gradient(90deg, rgba(250,204,21,0.15), #facc15, #fff);
+      transform-origin: left center; border-radius: 2px;
+      animation: tracerFade 0.32s ease-out forwards;
+    }
+    @keyframes tracerFade { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; margin-bottom: 11px;
+    }
+    .panel h3 { margin: 0 0 8px; font-size: 13.5px; color: #93c5fd; }
+    .part-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 0; border-bottom: 1px solid #283140; font-size: 12.5px;
+    }
+    .part-row:last-child { border-bottom: none; }
+    .disabled-tag { color: var(--danger); font-weight: 700; }
+    .ok-tag { color: var(--ok); font-weight: 700; }
+
+    .facing-controls {
+      display: grid; grid-template-columns: repeat(3, 46px); gap: 4px;
+      justify-content: center; margin-top: 6px;
+    }
+    .facing-controls button { padding: 5px 0; font-size: 12px; }
+    .facing-center { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #94a3b8; }
+
+    .log {
+      height: 170px; overflow-y: auto; background: #0d1015;
+      border-radius: 6px; padding: 8px; font-size: 11.5px; line-height: 1.5; border: 1px solid #262f3d;
+    }
+    .legend {
+      display: flex; gap: 9px; flex-wrap: wrap; font-size: 11.5px; color: #b8c4d4;
+      margin-top: 9px; max-width: 560px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 13px; height: 13px; border-radius: 3px; display: inline-block; border: 1px solid rgba(255,255,255,0.25); background-size: cover; }
+    @media (max-width: 600px) {
+      body { padding: 8px; }
+      .layout > div { min-width: 0; }
+      .grid { --tile-size: min(66px, calc((100vw - 57px) / 8)); }
+      .legend { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div>
+      <div class="top-bar">
+        <label>
+          지역:
+          <select id="sectorSelect">
+            <option value="urban">시가지 돌파</option>
+            <option value="forest">삼림 돌파</option>
+            <option value="jungle">아프리카 정글(혼합)</option>
+            <option value="desert">중동 사막(혼합)</option>
+          </select>
+        </label>
+        <label>
+          진영:
+          <select id="factionSelect">
+            <option value="west">서구권 (미·서유럽·일·한)</option>
+            <option value="east">동구권 (소·중·동유럽)</option>
+          </select>
+        </label>
+        <label>
+          차량:
+          <select id="vehicleSelect"></select>
+        </label>
+        <button id="btnReset">새 작전</button>
+      </div>
+
+      <div class="sub-bar">
+        <button id="modeMove" class="active">이동</button>
+        <button id="modeScout">정찰</button>
+        <button id="modeAttack">사격</button>
+        <button id="modeSmoke">연막탄 (<span id="smokeCountBtn">3</span>)</button>
+        <button id="btnRepair">응급수리</button>
+      </div>
+
+      <div id="eventBanner" class="event-banner">
+        작전 대기 중 — 진영·차량과 지역을 선택하고 돌파를 시작하세요.
+      </div>
+
+      <div id="boardWrap" class="board-wrap">
+        <div id="grid" class="grid"></div>
+        <div id="fxLayer" class="fx-layer"></div>
+      </div>
+
+      <div class="legend">
+        <span><i class="swatch t-road"></i>기동로(1MP)</span>
+        <span><i class="swatch t-field"></i>야지(2MP)</span>
+        <span><i class="swatch t-forest"></i>정글/수풀(2MP)</span>
+        <span><i class="swatch t-sand"></i>사막(2MP)</span>
+        <span><i class="swatch t-rubble"></i>험지(3MP)</span>
+        <span>🚜 적기갑</span>
+        <span>🪖 적보병</span>
+        <span>🎯 대전차포</span>
+        <span>🚩 목표</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>크레딧 & 전차 스펙 (60~80s)</h3>
+        <div id="specSummary" style="font-size: 12.5px; line-height: 1.55;"></div>
+      </div>
+
+      <div class="panel">
+        <h3>전차 상태 (차체 / 포탑 분리)</h3>
+        <div id="statusSummary" style="font-size: 12.5px; margin-bottom: 8px; line-height: 1.5;"></div>
+        <div id="partsList"></div>
+        <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #283140;">
+          <div style="font-size: 11.5px; color: #94a3b8; text-align: center;">
+            차체 전면 장갑 회전 (무료 · 방향키) / 포탑은 사격 시 자동 회전
+          </div>
+          <div class="facing-controls">
+            <div></div>
+            <button data-dir="N">▲ 북</button>
+            <div></div>
+            <button data-dir="W">◀ 서</button>
+            <div class="facing-center" id="facingLabel">동쪽</div>
+            <button data-dir="E">동 ▶</button>
+            <div></div>
+            <button data-dir="S">▼ 남</button>
+            <div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>전투 기록</h3>
+        <div id="log" class="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const COLS = 8;
+    const ROWS = 8;
+    const STORAGE_KEY = "coldwar_tank_credits_v1";
+
+    // 60~80년대 냉전기 진영별 차량 풀 (경전차/대전차차량/중전차/구축전차)
+    const VEHICLES = {
+      west: [
+        { id: "m41", name: "M41 워커 불독 (경전차)", className: "경전차", cost: 0, baseMP: 5, firepower: 1, armorHp: 2, acc: 82, smoke: 3 },
+        { id: "m56", name: "M56 스콜피온 (대전차차량)", className: "대전차차량", cost: 120, baseMP: 4, firepower: 2, armorHp: 2, acc: 88, smoke: 3 },
+        { id: "m60a1", name: "M60A1 패튼 (중전차)", className: "중전차", cost: 180, baseMP: 4, firepower: 2, armorHp: 4, acc: 80, smoke: 3 },
+        { id: "kanonen", name: "야크트판처 카노넨 (구축전차)", className: "구축전차", cost: 240, baseMP: 4, firepower: 3, armorHp: 3, acc: 90, smoke: 2 }
+      ],
+      east: [
+        { id: "pt76", name: "PT-76B (경전차)", className: "경전차", cost: 0, baseMP: 5, firepower: 1, armorHp: 2, acc: 80, smoke: 3 },
+        { id: "asu85", name: "ASU-85 (대전차차량)", className: "대전차차량", cost: 120, baseMP: 4, firepower: 2, armorHp: 2, acc: 87, smoke: 3 },
+        { id: "t62", name: "T-62 (중전차)", className: "중전차", cost: 180, baseMP: 4, firepower: 2, armorHp: 4, acc: 79, smoke: 3 },
+        { id: "isu152m", name: "ISU-152M (구축전차)", className: "구축전차", cost: 240, baseMP: 4, firepower: 3, armorHp: 3, acc: 88, smoke: 2 }
+      ]
+    };
+
+    const ENEMY_NAMES = {
+      west: {
+        enemy_armor: "M48 패튼 / 레오파르트1 기갑",
+        enemy_infantry: "서구권 보병분대",
+        at_gun: "M40 106mm 무반동/대전차포"
+      },
+      east: {
+        enemy_armor: "T-55A / 59식 기갑",
+        enemy_infantry: "동구권 보병분대",
+        at_gun: "MT-12 100mm 활강 대전차포"
+      }
+    };
+
+    const TERRAIN = {
+      ROAD: "road",
+      FIELD: "field",
+      FOREST: "forest",
+      SAND: "sand",
+      RUBBLE: "rubble",
+      TRENCH: "trench",
+      BUILDING: "building",
+      GOAL: "goal"
+    };
+
+    const TERRAIN_INFO = {
+      road:     { label: "기동로", cost: 1 },
+      field:    { label: "야지",   cost: 2 },
+      forest:   { label: "정글/수풀", cost: 2 },
+      sand:     { label: "사막(야지)", cost: 2 },
+      rubble:   { label: "험지(잔해)", cost: 3 },
+      trench:   { label: "험지(대전차호)", cost: 3 },
+      building: { label: "건물(불가)", cost: 99 },
+      goal:     { label: "목표 구역", cost: 1 }
+    };
+
+    const DIR_VECTORS = {
+      N: { dr: -1, dc: 0, angle: -90, label: "북쪽" },
+      E: { dr: 0,  dc: 1, angle: 0,   label: "동쪽" },
+      S: { dr: 1,  dc: 0, angle: 90,  label: "남쪽" },
+      W: { dr: 0,  dc: -1, angle: 180, label: "서쪽" }
+    };
+
+    function loadCredits() {
+      const saved = Number(localStorage.getItem(STORAGE_KEY));
+      return Number.isFinite(saved) && saved >= 0 ? saved : 150;
+    }
+    function saveCredits(val) {
+      localStorage.setItem(STORAGE_KEY, String(Math.max(0, Math.round(val))));
+    }
+
+    let credits = loadCredits();
+    let state = null;
+    let actionMode = "move";
+    let logs = [];
+
+    function getSelectedVehicle() {
+      const faction = document.getElementById("factionSelect").value;
+      const vid = document.getElementById("vehicleSelect").value;
+      const list = VEHICLES[faction];
+      return list.find(v => v.id === vid) || list[0];
+    }
+
+    function populateVehicleSelect() {
+      const faction = document.getElementById("factionSelect").value;
+      const sel = document.getElementById("vehicleSelect");
+      const prev = sel.value;
+      sel.innerHTML = "";
+      VEHICLES[faction].forEach(v => {
+        const canUse = credits >= v.cost || v.cost === 0;
+        const opt = document.createElement("option");
+        opt.value = v.id;
+        opt.textContent = `${v.name} ${v.cost > 0 ? `[${v.cost}cr${canUse ? "" : "·부족"}]` : "[기본]"}`;
+        opt.disabled = !canUse;
+        sel.appendChild(opt);
+      });
+      if ([...sel.options].some(o => o.value === prev && !o.disabled)) {
+        sel.value = prev;
+      } else {
+        sel.value = VEHICLES[faction][0].id;
+      }
+    }
+
+    // 지역별 지형 및 적 유닛(기갑/보병/대전차포) 생성
+    function createPreset(sector, playerFaction, vehicle) {
+      const isMixedSector = sector === "jungle" || sector === "desert";
+      const enemyFaction = isMixedSector
+        ? (Math.random() < 0.5 ? "east" : "west")
+        : (playerFaction === "west" ? "east" : "west");
+
+      const baseGround =
+        sector === "desert" ? TERRAIN.SAND :
+        (sector === "forest" || sector === "jungle") ? TERRAIN.FOREST :
+        TERRAIN.FIELD;
+
+      const tiles = Array.from({ length: ROWS }, () =>
+        Array.from({ length: COLS }, () => ({
+          terrain: baseGround,
+          revealed: false,
+          smokeTurns: 0,
+          entity: null
+        }))
+      );
+
+      // 주 기동로 구성
+      [[7,0],[7,1],[7,2],[6,2],[5,2],[4,2],[3,2],[3,3],[3,4],[3,5],[3,6],[2,6],[1,6],[0,6],[0,7]]
+        .forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.ROAD);
+
+      if (sector === "urban") {
+        [[1,1],[1,2],[2,1],[4,4],[4,5],[5,4],[6,5]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.BUILDING);
+        [[5,1],[2,4],[4,6]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.RUBBLE);
+      } else if (sector === "forest" || sector === "jungle") {
+        [[6,3],[4,1],[3,5],[2,2]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.TRENCH);
+        [[5,4],[2,6]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.RUBBLE);
+      } else if (sector === "desert") {
+        [[5,1],[3,4],[1,5]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.RUBBLE);
+        [[6,3],[2,5]].forEach(([r,c]) => tiles[r][c].terrain = TERRAIN.TRENCH);
+      }
+
+      const pickFaction = () => isMixedSector ? (Math.random() < 0.5 ? "west" : "east") : enemyFaction;
+
+      // 1. 적 기갑 (이동 + 장거리 사격)
+      [[4,1],[2,5]].forEach(([r,c]) => {
+        const f = pickFaction();
+        tiles[r][c].entity = { type: "enemy_armor", faction: f, hp: 2, maxHp: 2, firedTurn: -1 };
+      });
+      // 2. 적 보병 (1칸 근접 공격, 지형 무관 1칸 이동)
+      [[6,2],[3,3],[1,5]].forEach(([r,c]) => {
+        const f = pickFaction();
+        tiles[r][c].entity = { type: "enemy_infantry", faction: f, hp: 1, maxHp: 1, firedTurn: -1 };
+      });
+      // 3. 대전차포 (사거리 2~3 원거리 공격, 전/후면 장갑 차이)
+      [[5,3],[1,7]].forEach(([r,c]) => {
+        const f = pickFaction();
+        tiles[r][c].entity = { type: "at_gun", faction: f, hp: 2, maxHp: 2, firedTurn: -1 };
+      });
+
+      tiles[7][0].terrain = TERRAIN.ROAD;
+      tiles[7][0].revealed = true;
+      tiles[0][7].terrain = TERRAIN.GOAL;
+      tiles[0][7].revealed = true;
+
+      return {
+        sector,
+        playerFaction,
+        enemyFaction,
+        isMixedSector,
+        vehicle,
+        turn: 1,
+        maxTurns: 16,
+        gameOver: false,
+        victory: false,
+        tank: {
+          r: 7,
+          c: 0,
+          hullFacing: "E",
+          turretFacing: "E",
+          smokeAmmo: vehicle.smoke,
+          parts: {
+            mobility:  { name: "기동계통(궤도/엔진)", hp: 3, maxHp: 3 },
+            firepower: { name: "화력계통(주포/조준)", hp: 3, maxHp: 3 },
+            armor:     { name: "장갑계통(차체/장갑)", hp: vehicle.armorHp, maxHp: vehicle.armorHp }
+          }
+        },
+        tiles
+      };
+    }
+
+    const isPartOk = (p) => p.hp > 0;
+
+    function getMaxMP(tank) {
+      const ratio = tank.parts.mobility.hp / tank.parts.mobility.maxHp;
+      if (ratio >= 0.99) return state.vehicle.baseMP;
+      if (ratio >= 0.6) return Math.max(2, state.vehicle.baseMP - 1);
+      if (ratio > 0) return Math.max(1, state.vehicle.baseMP - 2);
+      return 1;
+    }
+
+    // 명중률 계산식
+    function calcHitChance(targetR, targetC) {
+      const dist = Math.abs(targetR - state.tank.r) + Math.abs(targetC - state.tank.c);
+      let acc = state.vehicle.acc;
+      if (dist === 1) acc += 8;
+      else if (dist === 3) acc -= 10;
+
+      // 화력계통 손상 페널티 (HP 손실당 -12%)
+      const fpLost = state.tank.parts.firepower.maxHp - state.tank.parts.firepower.hp;
+      acc -= fpLost * 12;
+
+      // 목표 타일 또는 아군 위치 연막 페널티 (-35%)
+      if (state.tiles[targetR][targetC].smokeTurns > 0 || state.tiles[state.tank.r][state.tank.c].smokeTurns > 0) {
+        acc -= 35;
+      }
+      return Math.min(98, Math.max(20, acc));
+    }
+
+    function setBanner(text, type = "") {
+      const el = document.getElementById("eventBanner");
+      el.textContent = text;
+      el.className = "event-banner" + (type ? ` alert-${type}` : "");
+    }
+
+    function addLog(msg) {
+      logs.unshift(`[T${state.turn}] ${msg}`);
+      document.getElementById("log").innerHTML = logs.map(l => `<div>${l}</div>`).join("");
+    }
+
+    // 이펙트
+    function getTileCenter(r, c) {
+      const gridEl = document.getElementById("grid");
+      const wrapRect = document.getElementById("boardWrap").getBoundingClientRect();
+      const tileEl = gridEl.children[r * COLS + c];
+      if (!tileEl) return { x: 0, y: 0 };
+      const rect = tileEl.getBoundingClientRect();
+      return { x: rect.left - wrapRect.left + rect.width / 2, y: rect.top - wrapRect.top + rect.height / 2 };
+    }
+    function spawnFloatText(r, c, text, color = "#fde047") {
+      const pos = getTileCenter(r, c);
+      const el = document.createElement("div");
+      el.className = "float-text";
+      el.style.left = `${pos.x}px`; el.style.top = `${pos.y}px`; el.style.color = color;
+      el.textContent = text;
+      document.getElementById("fxLayer").appendChild(el);
+      setTimeout(() => el.remove(), 1150);
+    }
+    function spawnBlast(r, c) {
+      const pos = getTileCenter(r, c);
+      const ring = document.createElement("div");
+      ring.className = "blast-ring";
+      ring.style.left = `${pos.x}px`; ring.style.top = `${pos.y}px`;
+      document.getElementById("fxLayer").appendChild(ring);
+      setTimeout(() => ring.remove(), 500);
+    }
+    function spawnTracer(fromR, fromC, toR, toC) {
+      const p1 = getTileCenter(fromR, fromC);
+      const p2 = getTileCenter(toR, toC);
+      const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI);
+      const line = document.createElement("div");
+      line.className = "tracer-line";
+      line.style.left = `${p1.x}px`; line.style.top = `${p1.y}px`;
+      line.style.width = `${len}px`; line.style.transform = `rotate(${angle}deg)`;
+      document.getElementById("fxLayer").appendChild(line);
+      setTimeout(() => line.remove(), 350);
+    }
+    function triggerShake() {
+      const wrap = document.getElementById("boardWrap");
+      wrap.classList.remove("shake");
+      void wrap.offsetWidth;
+      wrap.classList.add("shake");
+    }
+
+    function getDirToward(fromR, fromC, toR, toC) {
+      const dr = toR - fromR, dc = toC - fromC;
+      return Math.abs(dc) >= Math.abs(dr) ? (dc >= 0 ? "E" : "W") : (dr >= 0 ? "S" : "N");
+    }
+
+    function getArmorAspect(attR, attC) {
+      const fVec = DIR_VECTORS[state.tank.hullFacing];
+      const vR = attR - state.tank.r, vC = attC - state.tank.c;
+      const dist = Math.hypot(vR, vC);
+      if (dist === 0) return { key: "side", label: "측면 장갑", hitBonus: 0, dmgBonus: 0 };
+      const cos = (vR * fVec.dr + vC * fVec.dc) / dist;
+      if (cos > 0.4) return { key: "front", label: "전면 장갑", hitBonus: -0.25, dmgBonus: 0 };
+      if (cos < -0.4) return { key: "rear", label: "후면 장갑", hitBonus: 0.25, dmgBonus: 1 };
+      return { key: "side", label: "측면 장갑", hitBonus: 0, dmgBonus: 0 };
+    }
+
+    function damagePart(partKey, amount = 1) {
+      const part = state.tank.parts[partKey];
+      const wasOk = isPartOk(part);
+      part.hp = Math.max(0, part.hp - amount);
+      addLog(wasOk && !isPartOk(part)
+        ? `⚠️ ${part.name} 작동 정지!`
+        : `💥 ${part.name} 내구도 -${amount} (${part.hp}/${part.maxHp})`);
+    }
+
+    // 적 턴 행동: 보병(1칸 이동·1칸 공격), 기갑(일부 이동·사거리 3), 대전차포(사거리 2~3)
+    function runEnemyTurn() {
+      if (state.gameOver) return;
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const ent = state.tiles[r][c].entity;
+          if (!ent || ent.hp <= 0 || ent.firedTurn === state.turn) continue;
+
+          const dist = Math.abs(r - state.tank.r) + Math.abs(c - state.tank.c);
+          const eName = ENEMY_NAMES[ent.faction][ent.type];
+
+          if (ent.type === "enemy_infantry") {
+            if (dist === 1) {
+              ent.firedTurn = state.turn;
+              state.tiles[r][c].revealed = true;
+              fireAtPlayer(r, c, eName, 0.72, 1);
+            } else if (dist > 1 && dist <= 4) {
+              // 보병: 도로/야지/시가지 동일하게 1칸 제한 이동
+              const step = findBestStep(r, c, state.tank.r, state.tank.c, true);
+              if (step && !(step.r === state.tank.r && step.c === state.tank.c) && !state.tiles[step.r][step.c].entity) {
+                state.tiles[step.r][step.c].entity = ent;
+                state.tiles[r][c].entity = null;
+              }
+            }
+          } else if (ent.type === "at_gun") {
+            if (dist >= 2 && dist <= 3) {
+              ent.firedTurn = state.turn;
+              state.tiles[r][c].revealed = true;
+              fireAtPlayer(r, c, eName, 0.76, 1);
+            }
+          } else if (ent.type === "enemy_armor") {
+            if (dist >= 1 && dist <= 3) {
+              ent.firedTurn = state.turn;
+              state.tiles[r][c].revealed = true;
+              fireAtPlayer(r, c, eName, 0.68, 1);
+            } else if (dist > 3 && dist <= 6) {
+              const step = findBestStep(r, c, state.tank.r, state.tank.c, false);
+              if (step && !(step.r === state.tank.r && step.c === state.tank.c) && !state.tiles[step.r][step.c].entity) {
+                state.tiles[step.r][step.c].entity = ent;
+                state.tiles[r][c].entity = null;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function findBestStep(fromR, fromC, goalR, goalC, uniformStep) {
+      let best = null;
+      let bestScore = Infinity;
+      for (const { dr, dc } of Object.values(DIR_VECTORS)) {
+        const nr = fromR + dr, nc = fromC + dc;
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+        const t = state.tiles[nr][nc];
+        if (t.terrain === TERRAIN.BUILDING || t.terrain === TERRAIN.GOAL) continue;
+        const manhattan = Math.abs(goalR - nr) + Math.abs(goalC - nc);
+        const cost = uniformStep ? 1 : TERRAIN_INFO[t.terrain].cost;
+        const score = manhattan + cost * 0.25;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { r: nr, c: nc };
+        }
+      }
+      return best;
+    }
+
+    function fireAtPlayer(er, ec, label, baseHit, baseDmg) {
+      if (state.tiles[state.tank.r][state.tank.c].smokeTurns > 0) {
+        spawnFloatText(state.tank.r, state.tank.c, "연막 차폐!", "#e2e8f0");
+        setBanner(`🌫️ ${label} 사격이 연막에 막혔습니다!`, "ok");
+        addLog(`🌫️ ${label} 사격이 연막으로 무효화됨.`);
+        return;
+      }
+
+      const armorOk = isPartOk(state.tank.parts.armor);
+      const aspect = getArmorAspect(er, ec);
+      spawnTracer(er, ec, state.tank.r, state.tank.c);
+      spawnBlast(state.tank.r, state.tank.c);
+      triggerShake();
+
+      const hitChance = Math.min(0.95, Math.max(0.25, baseHit + aspect.hitBonus - (armorOk ? 0.05 : -0.1)));
+      if (Math.random() < hitChance) {
+        const dmg = baseDmg + (armorOk ? 0 : 1) + aspect.dmgBonus;
+        const pool = aspect.key === "rear" ? ["mobility", "firepower"] : ["armor", "firepower", "mobility"];
+        damagePart(pool[Math.floor(Math.random() * pool.length)], dmg);
+        spawnFloatText(state.tank.r, state.tank.c, `${aspect.label} -${dmg}`, aspect.key === "rear" ? "#ef4444" : "#fb923c");
+        setBanner(`👾 ${label} 공격! [${aspect.label}] 피격 (-${dmg})`, "danger");
+      } else {
+        spawnFloatText(state.tank.r, state.tank.c, `${aspect.label} 방어/도탄!`, "#4ade80");
+        setBanner(`🛡️ ${label} 공격을 [${aspect.label}]에서 막아냈습니다!`, "ok");
+      }
+    }
+
+    function canEnterTile(r, c) {
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return false;
+      const t = state.tiles[r][c];
+      if (t.terrain === TERRAIN.BUILDING) return false;
+      if (t.entity && t.entity.hp > 0) return false;
+      return true;
+    }
+
+    function getReachableTiles() {
+      const maxMP = getMaxMP(state.tank);
+      const startKey = `${state.tank.r},${state.tank.c}`;
+      const bestCost = { [startKey]: 0 }, parent = {};
+      const queue = [{ r: state.tank.r, c: state.tank.c, cost: 0 }];
+
+      while (queue.length > 0) {
+        queue.sort((a, b) => a.cost - b.cost);
+        const cur = queue.shift();
+        const curKey = `${cur.r},${cur.c}`;
+        if (cur.cost > bestCost[curKey]) continue;
+
+        for (const { dr, dc } of Object.values(DIR_VECTORS)) {
+          const nr = cur.r + dr, nc = cur.c + dc;
+          if (!canEnterTile(nr, nc)) continue;
+          const newCost = cur.cost + TERRAIN_INFO[state.tiles[nr][nc].terrain].cost;
+          if (newCost > maxMP) continue;
+          const nKey = `${nr},${nc}`;
+          if (bestCost[nKey] === undefined || newCost < bestCost[nKey]) {
+            bestCost[nKey] = newCost;
+            parent[nKey] = curKey;
+            queue.push({ r: nr, c: nc, cost: newCost });
+          }
+        }
+      }
+      return { bestCost, parent };
+    }
+
+    function reconstructPath(parent, endR, endC) {
+      const path = [];
+      let key = `${endR},${endC}`, startKey = `${state.tank.r},${state.tank.c}`;
+      while (key && key !== startKey) {
+        const [r, c] = key.split(",").map(Number);
+        path.unshift({ r, c });
+        key = parent[key];
+      }
+      return path;
+    }
+
+    function tickSmoke() {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (state.tiles[r][c].smokeTurns > 0) state.tiles[r][c].smokeTurns -= 1;
+        }
+      }
+    }
+
+    function checkEndTurn() {
+      if (state.tank.r === 0 && state.tank.c === 7) {
+        state.victory = true; state.gameOver = true;
+        const earned = 100 + Math.max(0, state.maxTurns - state.turn) * 10;
+        credits += earned;
+        saveCredits(credits);
+        populateVehicleSelect();
+        setBanner(`🎉 목표 돌파 성공! 크레딧 +${earned} 획득 (보유: ${credits}cr)`, "ok");
+        addLog(`🎉 작전 승리! 크레딧 +${earned} 적립 (총 ${credits}cr)`);
+        return;
+      }
+      if (!isPartOk(state.tank.parts.mobility) && !isPartOk(state.tank.parts.firepower)) {
+        state.gameOver = true;
+        setBanner("❌ 기동과 화력 계통이 모두 정지되었습니다. 작전 실패.", "danger");
+        return;
+      }
+      if (state.turn >= state.maxTurns) {
+        state.gameOver = true;
+        setBanner("⏰ 제한 턴을 초과했습니다. 작전 실패.", "danger");
+        return;
+      }
+      runEnemyTurn();
+      if (!isPartOk(state.tank.parts.mobility) && !isPartOk(state.tank.parts.firepower)) {
+        state.gameOver = true;
+        setBanner("❌ 적 반격으로 기동과 화력이 모두 정지되었습니다. 작전 실패.", "danger");
+        return;
+      }
+      tickSmoke();
+      state.turn += 1;
+    }
+
+    function handleTileClick(r, c) {
+      if (state.gameOver) return;
+      const dist = Math.abs(r - state.tank.r) + Math.abs(c - state.tank.c);
+      const tile = state.tiles[r][c];
+
+      if (actionMode === "move") {
+        const { bestCost, parent } = getReachableTiles();
+        const key = `${r},${c}`;
+        if ((r === state.tank.r && c === state.tank.c) || bestCost[key] === undefined) return;
+
+        const path = reconstructPath(parent, r, c);
+        for (const step of path) {
+          state.tank.hullFacing = getDirToward(state.tank.r, state.tank.c, step.r, step.c);
+          state.tank.r = step.r;
+          state.tank.c = step.c;
+          state.tiles[step.r][step.c].revealed = true;
+        }
+        setBanner(`🚜 (${c + 1}, ${r + 1}) ${TERRAIN_INFO[tile.terrain].label} 이동 (${bestCost[key]}MP)`, "");
+        addLog(`(${c + 1}, ${r + 1}) ${TERRAIN_INFO[tile.terrain].label} 이동 (${bestCost[key]}MP)`);
+        checkEndTurn();
+      } else if (actionMode === "scout") {
+        if (dist === 0 || dist > 3) return;
+        let found = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr, nc = c + dc;
+            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+              if (!state.tiles[nr][nc].revealed && state.tiles[nr][nc].entity) found++;
+              state.tiles[nr][nc].revealed = true;
+            }
+          }
+        }
+        spawnFloatText(r, c, found > 0 ? `적 ${found} 식별!` : "이상 없음", found > 0 ? "#facc15" : "#93c5fd");
+        setBanner(`🔭 (${c + 1}, ${r + 1}) 정찰 완료${found > 0 ? ` — 적 ${found}개 식별!` : ""}`, found > 0 ? "warn" : "");
+        addLog(`🔭 (${c + 1}, ${r + 1}) 정찰 완료 (식별: ${found})`);
+        checkEndTurn();
+      } else if (actionMode === "smoke") {
+        if (state.tank.smokeAmmo <= 0 || dist > 2) return;
+        state.tank.smokeAmmo -= 1;
+        [[0,0],[1,0],[-1,0],[0,1],[0,-1]].forEach(([dr, dc]) => {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && state.tiles[nr][nc].terrain !== TERRAIN.BUILDING) {
+            state.tiles[nr][nc].smokeTurns = 4;
+          }
+        });
+        spawnFloatText(r, c, "연막 전개!", "#e2e8f0");
+        setBanner(`🌫️ (${c + 1}, ${r + 1}) 일대에 연막탄 전개! (3턴 유지)`, "ok");
+        addLog(`🌫️ (${c + 1}, ${r + 1}) 연막탄 전개 (남은 탄: ${state.tank.smokeAmmo})`);
+        checkEndTurn();
+      } else if (actionMode === "attack") {
+        if (!isPartOk(state.tank.parts.firepower)) {
+          setBanner("🚫 화력 계통 작동 정지로 사격할 수 없습니다.", "danger");
+          return;
+        }
+        if (dist === 0 || dist > 3 || !tile.entity || tile.entity.hp <= 0) return;
+
+        state.tank.turretFacing = getDirToward(state.tank.r, state.tank.c, r, c);
+        renderAll();
+        spawnTracer(state.tank.r, state.tank.c, r, c);
+
+        const hitChance = calcHitChance(r, c);
+        const eName = ENEMY_NAMES[tile.entity.faction][tile.entity.type];
+        if (Math.random() * 100 <= hitChance) {
+          spawnBlast(r, c);
+          triggerShake();
+          // 대전차포 전/후면 판정 (대전차포의 정면은 아군 쪽을 향한다고 가정, 측면/후면 공격 시 추가 피해)
+          const dmg = state.vehicle.firepower;
+          tile.entity.hp -= dmg;
+          tile.revealed = true;
+          spawnFloatText(r, c, tile.entity.hp <= 0 ? "격파!" : `명중! -${dmg} (${hitChance}%)`, "#4ade80");
+          setBanner(`💥 ${eName} 명중! (명중률 ${hitChance}%, 피해 -${dmg})`, "ok");
+          addLog(`💥 ${eName} 명중! (확률 ${hitChance}%, 피해 ${dmg})`);
+          if (tile.entity.hp <= 0) tile.entity = null;
+        } else {
+          spawnFloatText(r, c, `빗나감 (${hitChance}%)`, "#94a3b8");
+          setBanner(`💨 ${eName} 사격 빗나감 (명중률 ${hitChance}%)`, "warn");
+          addLog(`💨 ${eName} 사격 빗나감 (확률 ${hitChance}%)`);
+        }
+        checkEndTurn();
+      }
+      renderAll();
+    }
+
+    function setHullFacing(dir) {
+      if (state.gameOver || !DIR_VECTORS[dir]) return;
+      state.tank.hullFacing = dir;
+      setBanner(`🧭 차체 전면 장갑을 [${DIR_VECTORS[dir].label}]으로 회전했습니다.`, "");
+      renderAll();
+    }
+
+    document.querySelectorAll(".facing-controls button[data-dir]").forEach(btn => {
+      btn.addEventListener("click", () => setHullFacing(btn.dataset.dir));
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp")    { e.preventDefault(); setHullFacing("N"); }
+      if (e.key === "ArrowDown")  { e.preventDefault(); setHullFacing("S"); }
+      if (e.key === "ArrowLeft")  { e.preventDefault(); setHullFacing("W"); }
+      if (e.key === "ArrowRight") { e.preventDefault(); setHullFacing("E"); }
+    });
+
+    document.getElementById("btnRepair").addEventListener("click", () => {
+      if (state.gameOver) return;
+      const key = ["mobility", "firepower", "armor"].find(k => state.tank.parts[k].hp < state.tank.parts[k].maxHp);
+      if (!key) { setBanner("수리가 필요한 부품이 없습니다.", ""); return; }
+      state.tank.parts[key].hp += 1;
+      spawnFloatText(state.tank.r, state.tank.c, "수리 +1", "#4ade80");
+      setBanner(`🔧 응급수리 완료: ${state.tank.parts[key].name} +1`, "ok");
+      addLog(`🔧 응급수리 완료: ${state.tank.parts[key].name} +1`);
+      checkEndTurn();
+      renderAll();
+    });
+
+    function createTankSVG(hullDir, turretDir) {
+      return `
+        <div class="tank-wrap" title="차체 전면: ${DIR_VECTORS[hullDir].label} / 포탑: ${DIR_VECTORS[turretDir].label}">
+          <svg class="tank-layer" viewBox="0 0 50 50" style="transform: rotate(${DIR_VECTORS[hullDir].angle}deg);">
+            <rect x="6" y="7" width="38" height="8" rx="2" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+            <rect x="6" y="35" width="38" height="8" rx="2" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+            <rect x="9" y="13" width="31" height="24" rx="3" fill="#4b6b43" stroke="#e2e8f0" stroke-width="1.3"/>
+            <line x1="40" y1="13" x2="40" y2="37" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+          <svg class="tank-layer" viewBox="0 0 50 50" style="transform: rotate(${DIR_VECTORS[turretDir].angle}deg);">
+            <circle cx="24" cy="25" r="7.5" fill="#324a2b" stroke="#f8fafc" stroke-width="1.3"/>
+            <line x1="30" y1="25" x2="48" y2="25" stroke="#f8fafc" stroke-width="3.2" stroke-linecap="round"/>
+            <circle cx="24" cy="25" r="2.2" fill="#93c5fd"/>
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderGrid() {
+      const gridEl = document.getElementById("grid");
+      gridEl.innerHTML = "";
+      const { bestCost } = getReachableTiles();
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const tile = state.tiles[r][c];
+          const div = document.createElement("div");
+          div.className = `tile t-${tile.terrain}`;
+
+          const dist = Math.abs(r - state.tank.r) + Math.abs(c - state.tank.c);
+          const key = `${r},${c}`;
+          if (!state.gameOver) {
+            if (actionMode === "move" && !(r === state.tank.r && c === state.tank.c) && bestCost[key] !== undefined) {
+              div.classList.add("movable");
+            } else if (actionMode === "scout" && dist > 0 && dist <= 3) {
+              div.classList.add("scoutable");
+            } else if (actionMode === "smoke" && state.tank.smokeAmmo > 0 && dist <= 2) {
+              div.classList.add("smokeable");
+            } else if (actionMode === "attack" && isPartOk(state.tank.parts.firepower) && dist > 0 && dist <= 3 && tile.entity && tile.entity.hp > 0) {
+              div.classList.add("attackable");
+            }
+          }
+
+          let inner = "";
+          if (state.tank.r === r && state.tank.c === c) {
+            inner = createTankSVG(state.tank.hullFacing, state.tank.turretFacing);
+          } else if (tile.terrain === TERRAIN.GOAL) {
+            inner = "🚩";
+          } else if (tile.entity && tile.entity.hp > 0 && tile.revealed) {
+            const ent = tile.entity;
+            const icon = ent.type === "enemy_armor" ? "🚜" : ent.type === "enemy_infantry" ? "🪖" : "🎯";
+            const tag = ent.faction === "west" ? "서" : "동";
+            inner = `<span class="enemy-tag">${tag}</span>${icon}<span class="entity-hp">${ent.hp}</span>`;
+          }
+
+          if (tile.smokeTurns > 0) {
+            inner += `<div class="smoke-cloud"><span class="smoke-timer">🌫️${tile.smokeTurns}</span></div>`;
+          }
+
+          const tInfo = TERRAIN_INFO[tile.terrain];
+          if (tInfo.cost < 99) inner += `<span class="mp-badge">${tInfo.cost}MP</span>`;
+          if (actionMode === "move" && bestCost[key] !== undefined && !(r === state.tank.r && c === state.tank.c)) {
+            inner += `<span class="cost-badge">-${bestCost[key]}</span>`;
+          }
+
+          div.innerHTML = inner;
+          const accPreview = tile.entity && tile.entity.hp > 0 && dist <= 3 ? ` / 사격명중 ${calcHitChance(r, c)}%` : "";
+          div.title = `(${c + 1}, ${r + 1}) ${tInfo.label} (소모 ${tInfo.cost < 99 ? tInfo.cost + "MP" : "불가"})${accPreview}`;
+          div.addEventListener("click", () => handleTileClick(r, c));
+          gridEl.appendChild(div);
+        }
+      }
+    }
+
+    function renderStatus() {
+      const v = state.vehicle;
+      const oppLabel = state.isMixedSector ? "서구·동구 혼합" : (state.enemyFaction === "west" ? "서구권" : "동구권");
+      document.getElementById("specSummary").innerHTML =
+        `<strong>보유 크레딧:</strong> <span style="color:#fde047">${credits} cr</span> &nbsp;|&nbsp; <strong>적 진영:</strong> ${oppLabel}<br>` +
+        `<strong>차량:</strong> ${v.name}<br>` +
+        `<strong>기본 MP:</strong> ${v.baseMP} &nbsp;|&nbsp; <strong>공격력:</strong> ${v.firepower} &nbsp;|&nbsp; <strong>장갑HP:</strong> ${v.armorHp} &nbsp;|&nbsp; <strong>기본명중:</strong> ${v.acc}%`;
+
+      const endText = state.gameOver ? (state.victory ? " — [승리]" : " — [종료]") : "";
+      document.getElementById("statusSummary").innerHTML =
+        `<strong>턴:</strong> ${state.turn}/${state.maxTurns}${endText} &nbsp;|&nbsp; <strong>현재 MP:</strong> ${getMaxMP(state.tank)} &nbsp;|&nbsp; <strong>연막탄:</strong> ${state.tank.smokeAmmo}<br>` +
+        `<strong>차체 전면:</strong> ${DIR_VECTORS[state.tank.hullFacing].label} &nbsp;|&nbsp; <strong>포탑:</strong> ${DIR_VECTORS[state.tank.turretFacing].label}`;
+      document.getElementById("smokeCountBtn").textContent = state.tank.smokeAmmo;
+      document.getElementById("facingLabel").textContent = DIR_VECTORS[state.tank.hullFacing].label;
+
+      const partsEl = document.getElementById("partsList");
+      partsEl.innerHTML = "";
+      Object.values(state.tank.parts).forEach(part => {
+        const ok = isPartOk(part);
+        const row = document.createElement("div");
+        row.className = "part-row";
+        row.innerHTML = `<span>${part.name}</span><span>HP ${part.hp}/${part.maxHp} <span class="${ok ? "ok-tag" : "disabled-tag"}">[${ok ? "정상" : "정지"}]</span></span>`;
+        partsEl.appendChild(row);
+      });
+    }
+
+    function setMode(mode) {
+      actionMode = mode;
+      document.getElementById("modeMove").classList.toggle("active", mode === "move");
+      document.getElementById("modeScout").classList.toggle("active", mode === "scout");
+      document.getElementById("modeAttack").classList.toggle("active", mode === "attack");
+      document.getElementById("modeSmoke").classList.toggle("smoke-active", mode === "smoke");
+      renderGrid();
+    }
+
+    function initGame() {
+      populateVehicleSelect();
+      const sector = document.getElementById("sectorSelect").value;
+      const faction = document.getElementById("factionSelect").value;
+      const vehicle = getSelectedVehicle();
+      state = createPreset(sector, faction, vehicle);
+      logs = [];
+      setBanner(`${vehicle.name}으로 작전을 개시합니다. 우측 상단 목표(🚩)를 돌파하세요.`, "");
+      addLog(`[${vehicle.name}] 출격 (${sector})`);
+      renderAll();
+    }
+
+    function renderAll() { renderGrid(); renderStatus(); }
+
+    document.getElementById("modeMove").addEventListener("click", () => setMode("move"));
+    document.getElementById("modeScout").addEventListener("click", () => setMode("scout"));
+    document.getElementById("modeAttack").addEventListener("click", () => setMode("attack"));
+    document.getElementById("modeSmoke").addEventListener("click", () => setMode("smoke"));
+    document.getElementById("btnReset").addEventListener("click", initGame);
+    document.getElementById("sectorSelect").addEventListener("change", initGame);
+    document.getElementById("factionSelect").addEventListener("change", () => { populateVehicleSelect(); initGame(); });
+    document.getElementById("vehicleSelect").addEventListener("change", initGame);
+
+    initGame();
+  </script>
+</body>
+</html>
